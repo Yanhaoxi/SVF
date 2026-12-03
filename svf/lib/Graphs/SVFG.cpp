@@ -401,9 +401,21 @@ void SVFG::connectIndirectSVFGEdges()
             NodeID def = getDef(ver);
             addIntraIndirectVFEdge(def,nodeId, ver->getMR()->getPointsTo());
         }
-        else if(SVFUtil::isa<ActualOUTSVFGNode>(node))
+        else if(const ActualOUTSVFGNode* actualOut = SVFUtil::dyn_cast<ActualOUTSVFGNode>(node))
         {
-            /// There's no need to connect actual out node to its definition site in the same function.
+            /// External heap allocation calls (e.g., malloc, calloc, realloc) have no FormalOUT,
+            /// yet MemSSA inserts a CALLCHI (ActualOUT) on their allocated abstract heap region.
+            /// Connect opVer -> ActualOUT so prior stores to the same abstract heap object flow
+            /// across repeated allocations (weak-update semantics).
+            const CallICFGNode* cs = actualOut->getCallSite();
+            if(SVFUtil::isExtCall(cs) && SVFUtil::isHeapAllocExtCall(cs))
+            {
+                if(const CALLCHI* chi = SVFUtil::dyn_cast<CALLCHI>(actualOut->getMRVer()->getDef()))
+                {
+                    NodeID def = getDef(chi->getOpVer());
+                    addIntraIndirectVFEdge(def, nodeId, chi->getOpVer()->getMR()->getPointsTo());
+                }
+            }
         }
         else if(const MSSAPHISVFGNode* phiNode = SVFUtil::dyn_cast<MSSAPHISVFGNode>(node))
         {
